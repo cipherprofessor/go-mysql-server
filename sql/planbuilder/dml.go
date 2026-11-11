@@ -183,6 +183,16 @@ func (b *Builder) buildInsert(inScope *scope, i *ast.Insert) (outScope *scope) {
 				combinedScope.newColumn(incomingCol)
 			}
 		}
+		if len(srcScope.cols) > 0 && i.OnDupValuesAlias == "" {
+			// For a SELECT source, VALUES(col) refers to |col| of the new row. These columns are not added to the
+			// scope, so they do not change how other column references resolve. The analyzer indexes them by the
+			// position of |col| in the destination schema (see fixOnDupValuesRefs).
+			combinedScope.insertValuesCols = make(map[string]scopeColumn, len(destScope.cols))
+			for _, c := range destScope.cols {
+				c.table = combinedScope.insertTableAlias
+				combinedScope.insertValuesCols[strings.ToLower(c.col)] = c
+			}
+		}
 		b.insertActive = true
 		onDupUpdateExprs = b.assignmentExprsToUpdateExprs(combinedScope, destScope, sch, ast.AssignmentExprs(i.OnDup))
 		if i.OnDupWhere != nil {

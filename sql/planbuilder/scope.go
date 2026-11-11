@@ -62,6 +62,9 @@ type scope struct {
 	windowDefs          map[string]*sql.WindowDefinition
 	selectAliases       map[string]*expression.Alias
 	insertColumnAliases map[string]string
+	// insertValuesCols maps the destination column names of an INSERT ... SELECT to the columns of the new row, which
+	// ON DUPLICATE KEY UPDATE ... VALUES(col) references.
+	insertValuesCols map[string]scopeColumn
 
 	// redirectCol is used for using and natural joins right-table
 	// attributes that redirect to the left table intersection

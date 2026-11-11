@@ -453,6 +453,9 @@ func (b *Builder) buildScalar(inScope *scope, e ast.Expr) (ex sql.Expression) {
 			dbName := strings.ToLower(v.Name.Qualifier.DbQualifier.String())
 			tblName := strings.ToLower(v.Name.Qualifier.Name.String())
 			colName := strings.ToLower(v.Name.Name.String())
+			if col, ok := inScope.insertValuesCols[colName]; ok && dbName == "" && tblName == strings.ToLower(inScope.insertTableAlias) {
+				return col.scalarGf()
+			}
 			col, ok := inScope.resolveColumn(dbName, tblName, colName, false, false)
 			if !ok {
 				err := fmt.Errorf("expected ON DUPLICATE KEY ... VALUES() to reference a column, found: %s", v.Name.String())

@@ -540,6 +540,9 @@ func (s *idxScope) visitSelf(ctx *sql.Context, n sql.Node) error {
 			// right uses |rightSchema|
 			newLeft := fixExprToScope(ctx, set.LeftChild, dstScope)
 			newRight := fixExprToScope(ctx, set.RightChild, rightScope)
+			if _, isValues := n.Source.(*plan.Values); !isValues && n.OnDupValuesAlias == "" {
+				newRight = fixOnDupValuesRefs(ctx, newRight, destSch)
+			}
 			s.expressions = append(s.expressions, expression.NewSetField(newLeft, newRight))
 		}
 		if n.OnDupWhere != nil {
@@ -793,6 +796,25 @@ func columnIdsForNode(ctx *sql.Context, n sql.Node) []sql.ColumnId {
 			ret = append(ret, columnIdsForNode(ctx, c)...)
 		}
 	}
+	return ret
+}
+
+// fixOnDupValuesRefs indexes the VALUES(col) references in an ON DUPLICATE KEY UPDATE expression of an
+// INSERT ... SELECT. They refer to |col| of the new row, which follows the old row and has the destination schema.
+// They cannot be matched by name to the source columns, whose names need not match the destination columns, or
+// be unique.
+func fixOnDupValuesRefs(ctx *sql.Context, e sql.Expression, destSch sql.Schema) sql.Expression {
+	ret, _, _ := transform.Expr(ctx, e, func(ctx *sql.Context, e sql.Expression) (sql.Expression, transform.TreeIdentity, error) {
+		gf, ok := e.(*expression.GetField)
+		if !ok || !strings.EqualFold(gf.Table(), planbuilder.OnDupValuesPrefix) {
+			return e, transform.SameTree, nil
+		}
+		idx := destSch.IndexOfColName(gf.Name())
+		if idx < 0 {
+			return e, transform.SameTree, nil
+		}
+		return gf.WithIndex(len(destSch) + idx), transform.NewTree, nil
+	})
 	return ret
 }
 

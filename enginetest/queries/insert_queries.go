@@ -1628,6 +1628,167 @@ var InsertScripts = []ScriptTest{
 		},
 	},
 	{
+		// https://github.com/dolthub/dolt/issues/12234
+		Name: "VALUES() in INSERT ... SELECT ... ON DUPLICATE KEY UPDATE",
+		SetUpScript: []string{
+			"CREATE TABLE t (a INT PRIMARY KEY, b INT, c INT)",
+			"INSERT INTO t VALUES (1, 2, 3)",
+			"CREATE TABLE s (a INT PRIMARY KEY, b INT, c INT)",
+			"INSERT INTO s VALUES (1, 50, 500), (2, 60, 600), (3, 70, 700)",
+			"CREATE TABLE d (a INT PRIMARY KEY, b INT DEFAULT 42, c INT)",
+			"INSERT INTO d VALUES (1, 2, 3)",
+			"CREATE TABLE vs (id INT PRIMARY KEY, n VARCHAR(10))",
+			"INSERT INTO vs VALUES (1, 'x')",
+			"CREATE TABLE u (id INT PRIMARY KEY, k INT UNIQUE, v INT)",
+			"INSERT INTO u VALUES (1, 10, 100)",
+			"CREATE TABLE g (a INT PRIMARY KEY, b INT, gc INT AS (b * 2) STORED, c INT)",
+			"INSERT INTO g (a, b, c) VALUES (1, 2, 3)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "INSERT INTO t (a, b) SELECT 1, 3 ON DUPLICATE KEY UPDATE b = VALUES(b)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 3, 3}},
+			},
+			{
+				// the column list order differs from the table's column order
+				Query:    "INSERT INTO t (c, a, b) SELECT 7, 1, 8 ON DUPLICATE KEY UPDATE b = VALUES(b), c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 8, 7}},
+			},
+			{
+				// source column names that match other destination columns
+				Query:    "INSERT INTO t SELECT 1 AS a, 5 AS c, 6 AS b ON DUPLICATE KEY UPDATE b = VALUES(b), c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 5, 6}},
+			},
+			{
+				// source columns with the same name
+				Query:    "INSERT INTO t SELECT 1 AS z, 5 AS z, 6 AS z ON DUPLICATE KEY UPDATE b = VALUES(c), c = VALUES(b)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 6, 5}},
+			},
+			{
+				// VALUES() of a column the insert omits is the value the new row would have had
+				Query:    "INSERT INTO t (a, b) SELECT 1, 9 ON DUPLICATE KEY UPDATE c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 6, nil}},
+			},
+			{
+				Query:    "INSERT INTO d (a, c) SELECT 1, 9 ON DUPLICATE KEY UPDATE b = VALUES(b), c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM d",
+				Expected: []sql.Row{{1, 42, 9}},
+			},
+			{
+				// VALUES() returns the value converted to the column type
+				Query:    "INSERT INTO t (a, b) SELECT 1, 3.6 ON DUPLICATE KEY UPDATE c = VALUES(b) * 10",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 6, 40}},
+			},
+			{
+				Query:    "INSERT INTO t (a, b) SELECT 1, '7' ON DUPLICATE KEY UPDATE c = VALUES(b) + 1",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 6, 8}},
+			},
+			{
+				Query:    "INSERT INTO t SELECT a, b, c FROM s WHERE a = 1 ON DUPLICATE KEY UPDATE b = VALUES(b) + t.b, c = VALUES(c) * 2",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 56, 1000}},
+			},
+			{
+				// VALUES() mixed with a reference to a source table column
+				Query:    "INSERT INTO t SELECT a, b, c FROM s WHERE a = 1 ON DUPLICATE KEY UPDATE b = VALUES(c), c = s.b",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t",
+				Expected: []sql.Row{{1, 500, 50}},
+			},
+			{
+				// several duplicate rows and one new row
+				Query:    "INSERT INTO t SELECT * FROM s ON DUPLICATE KEY UPDATE b = VALUES(b) + VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(4)}},
+			},
+			{
+				Query:    "SELECT * FROM t ORDER BY a",
+				Expected: []sql.Row{{1, 550, 50}, {2, 60, 600}, {3, 70, 700}},
+			},
+			{
+				Query:    "INSERT INTO t SELECT a, b + 100, c FROM t WHERE a = 2 ON DUPLICATE KEY UPDATE b = VALUES(b)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "INSERT INTO t SELECT * FROM (SELECT a, b + 1 AS bb, c FROM s WHERE a = 3) dt ON DUPLICATE KEY UPDATE b = VALUES(b)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "INSERT INTO t SELECT 1, 11, 12 UNION SELECT 4, 13, 14 ON DUPLICATE KEY UPDATE b = VALUES(b), c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(3)}},
+			},
+			{
+				Query:    "INSERT INTO t WITH cte AS (SELECT 2 AS a, 77 AS b, 88 AS c) SELECT * FROM cte ON DUPLICATE KEY UPDATE c = VALUES(c)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t ORDER BY a",
+				Expected: []sql.Row{{1, 11, 12}, {2, 160, 88}, {3, 71, 700}, {4, 13, 14}},
+			},
+			{
+				Query:    "INSERT INTO vs SELECT 1, 'y' ON DUPLICATE KEY UPDATE n = CONCAT(n, VALUES(n))",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM vs",
+				Expected: []sql.Row{{1, "xy"}},
+			},
+			{
+				// duplicate on a unique secondary key
+				Query:    "INSERT INTO u SELECT 2, 10, 200 ON DUPLICATE KEY UPDATE v = VALUES(v)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM u",
+				Expected: []sql.Row{{1, 10, 200}},
+			},
+			{
+				// VALUES() of a generated column is the value generated for the new row
+				Query:    "INSERT INTO g (a, b, c) SELECT 1, 5, 0 ON DUPLICATE KEY UPDATE c = VALUES(gc)",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM g",
+				Expected: []sql.Row{{1, 2, 4, 10}},
+			},
+		},
+	},
+	{
 		Name: "Insert throws primary key violations",
 		SetUpScript: []string{
 			"CREATE TABLE t (pk int PRIMARY key);",
