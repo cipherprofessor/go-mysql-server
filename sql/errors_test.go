@@ -26,6 +26,7 @@ func TestSQLErrorCast(t *testing.T) {
 		{fmt.Errorf("generic error"), mysql.ERUnknownError, ""},
 		{nil, mysql.ERUnknownError, ""},
 		{ErrGeneratedColumnValue.New("g", "t0"), 3105, "HY000"},
+		{ErrFieldNoDefaultValue.New("v"), mysql.ERNoDefaultForField, ""},
 	}
 
 	for _, test := range tests {

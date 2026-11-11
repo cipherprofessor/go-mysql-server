@@ -1119,6 +1119,8 @@ func CastSQLError(err error) *mysql.SQLError {
 		code = mysql.EROperandColumns
 	case ErrInsertIntoNonNullableProvidedNull.Is(err):
 		code = mysql.ERBadNullError
+	case ErrFieldNoDefaultValue.Is(err):
+		code = mysql.ERNoDefaultForField
 	case ErrNonAggregatedColumnWithoutGroupBy.Is(err):
 		code = mysql.ERMixOfGroupFuncAndFields
 	case ErrPrimaryKeyViolation.Is(err):
