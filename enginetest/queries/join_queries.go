@@ -1748,6 +1748,39 @@ where x.k = b.ts / 10 order by 1, 2, 3`,
 
 var LateralJoinScriptTests = []ScriptTest{
 	{
+		// https://github.com/dolthub/dolt/issues/12846
+		Name: "left lateral join keeps left rows when the ON condition on the left table is false",
+		SetUpScript: []string{
+			"create table t (i int primary key)",
+			"create table t1 (i int, j int)",
+			"insert into t values (1), (2)",
+			"insert into t1 values (1, 10), (2, 20)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select t.i, d.x from t left join lateral (select 5 as x) as d on t.i = 1 order by t.i",
+				Expected: []sql.Row{{1, 5}, {2, nil}},
+			},
+			{
+				Query:    "select t.i, d.j from t left join lateral (select j from t1 where t1.i = t.i) as d on t.i = 1 order by t.i",
+				Expected: []sql.Row{{1, 10}, {2, nil}},
+			},
+			{
+				Query:    "select t.i, d.j from t left join lateral (select j from t1 where t1.i = t.i) as d on t.i = 1 and d.j = 10 order by t.i",
+				Expected: []sql.Row{{1, 10}, {2, nil}},
+			},
+			{
+				Query:    "select t.i, d.x from t left join lateral (select 5 as x) as d on t.i = 1 where t.i = 2",
+				Expected: []sql.Row{{2, nil}},
+			},
+			{
+				Dialect:  "mysql",
+				Query:    "select t.i, jt.x from t left join json_table('[5]', '$[*]' columns (x int path '$')) as jt on t.i = 1 order by t.i",
+				Expected: []sql.Row{{1, 5}, {2, nil}},
+			},
+		},
+	},
+	{
 		Name: "basic lateral join test",
 		SetUpScript: []string{
 			"create table t (i int primary key)",
